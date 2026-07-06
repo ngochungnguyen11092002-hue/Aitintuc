@@ -14,14 +14,14 @@ except ImportError:  # pragma: no cover - dotenv là phụ thuộc tùy chọn
     pass
 
 
-def _get_required(name: str) -> str:
-    value = os.environ.get(name, "").strip()
-    if not value:
+def _lay_bat_buoc(ten: str) -> str:
+    gia_tri = os.environ.get(ten, "").strip()
+    if not gia_tri:
         raise RuntimeError(
-            f"Thiếu biến môi trường bắt buộc: {name}. "
+            f"Thiếu biến môi trường bắt buộc: {ten}. "
             f"Hãy đặt nó trong file .env hoặc export ra môi trường."
         )
-    return value
+    return gia_tri
 
 
 # --- Khóa/bí mật (BẮT BUỘC) ---
@@ -41,32 +41,32 @@ DAILY_RUN_TIME = os.environ.get("DAILY_RUN_TIME", "20:30").strip()
 # --- Giới hạn kỹ thuật ---
 # Số bài tối đa gửi cho Claude mỗi lần (tránh vượt cửa sổ ngữ cảnh / chi phí).
 MAX_ARTICLES = int(os.environ.get("MAX_ARTICLES", "80"))
-# Timeout (giây) cho mỗi request mạng.
+# Thời gian chờ tối đa (giây) cho mỗi request mạng.
 HTTP_TIMEOUT = int(os.environ.get("HTTP_TIMEOUT", "20"))
 
 # --- Nguồn tin RSS vĩ mô ---
 # Có thể ghi đè bằng biến RSS_FEEDS (danh sách URL ngăn cách bởi dấu phẩy).
-_DEFAULT_FEEDS = [
+_NGUON_MAC_DINH = [
     "https://feeds.a.dj.com/rss/RSSWorldNews.xml",
     "https://feeds.a.dj.com/rss/WSJcomUSBusiness.xml",
-    "https://www.cnbc.com/id/10001147/device/rss/rss.html",  # CNBC Finance
-    "https://www.cnbc.com/id/20910258/device/rss/rss.html",  # CNBC Economy
+    "https://www.cnbc.com/id/10001147/device/rss/rss.html",  # CNBC Tài chính
+    "https://www.cnbc.com/id/20910258/device/rss/rss.html",  # CNBC Kinh tế
     "https://feeds.marketwatch.com/marketwatch/topstories/",
 ]
 
 
-def _load_feeds() -> list[str]:
+def _tai_nguon_rss() -> list[str]:
     raw = os.environ.get("RSS_FEEDS", "").strip()
     if not raw:
-        return _DEFAULT_FEEDS
+        return _NGUON_MAC_DINH
     return [url.strip() for url in raw.split(",") if url.strip()]
 
 
-RSS_FEEDS = _load_feeds()
+RSS_FEEDS = _tai_nguon_rss()
 
 
-def validate() -> None:
+def kiem_tra() -> None:
     """Kiểm tra các bí mật bắt buộc đã được cấu hình. Raise nếu thiếu."""
-    _get_required("ANTHROPIC_API_KEY")
-    _get_required("TELEGRAM_BOT_TOKEN")
-    _get_required("TELEGRAM_CHAT_ID")
+    _lay_bat_buoc("ANTHROPIC_API_KEY")
+    _lay_bat_buoc("TELEGRAM_BOT_TOKEN")
+    _lay_bat_buoc("TELEGRAM_CHAT_ID")

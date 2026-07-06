@@ -23,12 +23,12 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logger = logging.getLogger("macro_news_bot")
+nhat_ky = logging.getLogger("macro_news_bot")
 
 # Giới hạn độ dài một tin nhắn Telegram (4096 ký tự); chừa biên an toàn.
-TELEGRAM_MAX_CHARS = 4000
+GIOI_HAN_KY_TU_TELEGRAM = 4000
 
-SYSTEM_PROMPT = (
+LOI_NHAC_HE_THONG = (
     "Bạn là một chuyên gia phân tích tài chính vĩ mô và địa chính trị cao cấp. "
     "Nhiệm vụ của bạn là đọc danh sách tin tức thô được cung cấp và CHỈ CHỌN RA từ 3 đến 5 tin tức "
     "quan trọng nhất có tác động trực tiếp đến: Chiến sự Mỹ-Iran, Kinh tế vĩ mô Mỹ, Lãi suất Fed, "
@@ -44,154 +44,176 @@ SYSTEM_PROMPT = (
 )
 
 
-def fetch_all_news() -> list[dict]:
+def quet_tat_ca_tin() -> list[dict]:
     """Thu thập bài báo từ tất cả các nguồn RSS. Bỏ qua nguồn lỗi thay vì dừng."""
-    logger.info("Đang quét tin tức từ %d nguồn cấp RSS...", len(config.RSS_FEEDS))
-    articles: list[dict] = []
+    nhat_ky.info("Đang quét tin tức từ %d nguồn cấp RSS...", len(config.RSS_FEEDS))
+    danh_sach_bai: list[dict] = []
     for url in config.RSS_FEEDS:
         try:
-            feed = feedparser.parse(url)
-            if feed.bozo and not feed.entries:
-                logger.warning("Không đọc được nguồn: %s (%s)", url, feed.bozo_exception)
+            nguon = feedparser.parse(url)
+            if nguon.bozo and not nguon.entries:
+                nhat_ky.warning("Không đọc được nguồn: %s (%s)", url, nguon.bozo_exception)
                 continue
-            for entry in feed.entries:
-                articles.append(
+            for muc in nguon.entries:
+                danh_sach_bai.append(
                     {
-                        "title": entry.get("title", "").strip(),
-                        "summary": entry.get("summary", "").strip(),
-                        "link": entry.get("link", "").strip(),
+                        "tieu_de": muc.get("title", "").strip(),
+                        "tom_tat": muc.get("summary", "").strip(),
+                        "lien_ket": muc.get("link", "").strip(),
                     }
                 )
-            logger.info("  → %s: %d bài", url, len(feed.entries))
-        except Exception as exc:  # noqa: BLE001 - không để một nguồn lỗi làm hỏng cả quy trình
-            logger.warning("Lỗi khi quét nguồn %s: %s", url, exc)
+            nhat_ky.info("  → %s: %d bài", url, len(nguon.entries))
+        except Exception as loi:  # noqa: BLE001 - không để một nguồn lỗi làm hỏng cả quy trình
+            nhat_ky.warning("Lỗi khi quét nguồn %s: %s", url, loi)
 
     # Giới hạn số bài để kiểm soát chi phí/ngữ cảnh gửi cho Claude.
-    if len(articles) > config.MAX_ARTICLES:
-        logger.info(
-            "Thu được %d bài, cắt còn %d bài mới nhất.", len(articles), config.MAX_ARTICLES
+    if len(danh_sach_bai) > config.MAX_ARTICLES:
+        nhat_ky.info(
+            "Thu được %d bài, cắt còn %d bài mới nhất.",
+            len(danh_sach_bai),
+            config.MAX_ARTICLES,
         )
-        articles = articles[: config.MAX_ARTICLES]
-    return articles
+        danh_sach_bai = danh_sach_bai[: config.MAX_ARTICLES]
+    return danh_sach_bai
 
 
-def claude_filter_and_analyze(articles: list[dict]) -> str:
+def claude_loc_va_phan_tich(danh_sach_bai: list[dict]) -> str:
     """Gửi dữ liệu cho Claude để lọc tin và viết báo cáo vĩ mô."""
-    logger.info("Claude AI đang lọc và phân tích %d bài báo...", len(articles))
+    nhat_ky.info("Claude AI đang lọc và phân tích %d bài báo...", len(danh_sach_bai))
 
-    news_input = ""
-    for i, art in enumerate(articles):
-        news_input += (
-            f"[{i + 1}] Tiêu đề: {art['title']}\n"
-            f"Tóm tắt: {art['summary']}\n"
-            f"Link: {art['link']}\n\n"
+    tin_dau_vao = ""
+    for i, bai in enumerate(danh_sach_bai):
+        tin_dau_vao += (
+            f"[{i + 1}] Tiêu đề: {bai['tieu_de']}\n"
+            f"Tóm tắt: {bai['tom_tat']}\n"
+            f"Link: {bai['lien_ket']}\n\n"
         )
 
-    client = Anthropic(api_key=config.ANTHROPIC_API_KEY)
-    message = client.messages.create(
+    khach = Anthropic(api_key=config.ANTHROPIC_API_KEY)
+    phan_hoi = khach.messages.create(
         model=config.CLAUDE_MODEL,
         max_tokens=config.CLAUDE_MAX_TOKENS,
         temperature=config.CLAUDE_TEMPERATURE,
-        system=SYSTEM_PROMPT,
+        system=LOI_NHAC_HE_THONG,
         messages=[
             {
                 "role": "user",
                 "content": (
                     "Đây là danh sách tin tức thô của ngày hôm nay, "
-                    f"hãy lọc và phân tích giúp tôi:\n\n{news_input}"
+                    f"hãy lọc và phân tích giúp tôi:\n\n{tin_dau_vao}"
                 ),
             }
         ],
     )
-    return "".join(block.text for block in message.content if block.type == "text")
+    return "".join(khoi.text for khoi in phan_hoi.content if khoi.type == "text")
 
 
-def _split_message(text: str, limit: int = TELEGRAM_MAX_CHARS) -> list[str]:
-    """Chia báo cáo dài thành nhiều tin nhắn <= limit, cắt theo đoạn/dòng."""
-    if len(text) <= limit:
-        return [text]
+def _chia_tin_nhan(van_ban: str, gioi_han: int = GIOI_HAN_KY_TU_TELEGRAM) -> list[str]:
+    """Chia báo cáo dài thành nhiều tin nhắn <= gioi_han, cắt theo đoạn/dòng."""
+    if len(van_ban) <= gioi_han:
+        return [van_ban]
 
-    chunks: list[str] = []
-    current = ""
-    for paragraph in text.split("\n\n"):
-        candidate = f"{current}\n\n{paragraph}" if current else paragraph
-        if len(candidate) <= limit:
-            current = candidate
+    cac_phan: list[str] = []
+    hien_tai = ""
+    for doan in van_ban.split("\n\n"):
+        ung_vien = f"{hien_tai}\n\n{doan}" if hien_tai else doan
+        if len(ung_vien) <= gioi_han:
+            hien_tai = ung_vien
             continue
-        if current:
-            chunks.append(current)
+        if hien_tai:
+            cac_phan.append(hien_tai)
         # Đoạn đơn lẻ vẫn quá dài → cắt cứng theo ký tự.
-        while len(paragraph) > limit:
-            chunks.append(paragraph[:limit])
-            paragraph = paragraph[limit:]
-        current = paragraph
-    if current:
-        chunks.append(current)
-    return chunks
+        while len(doan) > gioi_han:
+            cac_phan.append(doan[:gioi_han])
+            doan = doan[gioi_han:]
+        hien_tai = doan
+    if hien_tai:
+        cac_phan.append(hien_tai)
+    return cac_phan
 
 
-def send_to_telegram(report_text: str) -> None:
+def gui_ve_telegram(noi_dung_bao_cao: str) -> None:
     """Gửi báo cáo về Telegram, tự động chia nhỏ nếu vượt giới hạn ký tự."""
-    logger.info("Đang đẩy báo cáo về Telegram...")
+    nhat_ky.info("Đang đẩy báo cáo về Telegram...")
     url = f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}/sendMessage"
-    for part in _split_message(report_text):
-        payload = {"chat_id": config.TELEGRAM_CHAT_ID, "text": part}
-        resp = requests.post(url, json=payload, timeout=config.HTTP_TIMEOUT)
-        if resp.status_code != 200:
-            logger.error("Telegram trả về lỗi %s: %s", resp.status_code, resp.text)
-            resp.raise_for_status()
+    for phan in _chia_tin_nhan(noi_dung_bao_cao):
+        du_lieu = {"chat_id": config.TELEGRAM_CHAT_ID, "text": phan}
+        phan_hoi = requests.post(url, json=du_lieu, timeout=config.HTTP_TIMEOUT)
+        if phan_hoi.status_code != 200:
+            nhat_ky.error("Telegram trả về lỗi %s: %s", phan_hoi.status_code, phan_hoi.text)
+            phan_hoi.raise_for_status()
 
 
-def daily_job(dry_run: bool = False) -> None:
+def cong_viec_hang_ngay(chay_thu: bool = False) -> None:
     """Một lượt hoàn chỉnh: quét → phân tích → gửi."""
-    logger.info("=== KÍCH HOẠT QUY TRÌNH QUÉT TIN TỰ ĐỘNG ===")
-    articles = fetch_all_news()
-    if not articles:
-        logger.warning("Không tìm thấy dữ liệu tin tức mới.")
+    nhat_ky.info("=== KÍCH HOẠT QUY TRÌNH QUÉT TIN TỰ ĐỘNG ===")
+    danh_sach_bai = quet_tat_ca_tin()
+    if not danh_sach_bai:
+        nhat_ky.warning("Không tìm thấy dữ liệu tin tức mới.")
         return
 
     try:
-        report = claude_filter_and_analyze(articles)
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Lỗi khi gọi Claude API: %s", exc)
+        bao_cao = claude_loc_va_phan_tich(danh_sach_bai)
+    except Exception as loi:  # noqa: BLE001
+        nhat_ky.error("Lỗi khi gọi Claude API: %s", loi)
         return
 
-    if dry_run:
-        logger.info("[DRY-RUN] Báo cáo (không gửi Telegram):\n%s", report)
+    if chay_thu:
+        nhat_ky.info("[CHẠY THỬ] Báo cáo (không gửi Telegram):\n%s", bao_cao)
     else:
         try:
-            send_to_telegram(report)
-        except Exception as exc:  # noqa: BLE001
-            logger.error("Lỗi khi gửi Telegram: %s", exc)
+            gui_ve_telegram(bao_cao)
+        except Exception as loi:  # noqa: BLE001
+            nhat_ky.error("Lỗi khi gửi Telegram: %s", loi)
             return
-    logger.info("=== QUY TRÌNH HOÀN THÀNH ===")
+    nhat_ky.info("=== QUY TRÌNH HOÀN THÀNH ===")
+
+
+VAN_BAN_TRO_GIUP = """\
+cách dùng: python macro_news_bot.py [-h] [--once] [--dry-run]
+
+Claude AI lọc & phân tích tin vĩ mô → Telegram
+
+tùy chọn:
+  -h, --help   hiển thị hướng dẫn này rồi thoát
+  --once       chạy một lần rồi thoát
+  --dry-run    in báo cáo ra màn hình, không gửi Telegram
+"""
+
+
+def _phan_tich_tham_so() -> argparse.Namespace:
+    """Đọc tham số dòng lệnh với văn bản trợ giúp bằng tiếng Việt."""
+    bo_phan_tich = argparse.ArgumentParser(add_help=False)
+    bo_phan_tich.add_argument("-h", "--help", action="store_true")
+    bo_phan_tich.add_argument("--once", action="store_true")
+    bo_phan_tich.add_argument("--dry-run", action="store_true")
+    tham_so = bo_phan_tich.parse_args()
+    if tham_so.help:
+        print(VAN_BAN_TRO_GIUP)
+        raise SystemExit(0)
+    return tham_so
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Claude AI lọc & phân tích tin vĩ mô → Telegram")
-    parser.add_argument("--once", action="store_true", help="Chạy một lần rồi thoát")
-    parser.add_argument(
-        "--dry-run", action="store_true", help="In báo cáo ra màn hình, không gửi Telegram"
-    )
-    args = parser.parse_args()
+    tham_so = _phan_tich_tham_so()
 
-    # Ở chế độ dry-run chỉ cần khóa Claude; ngược lại cần đủ cả Telegram.
+    # Ở chế độ chạy thử chỉ cần khóa Claude; ngược lại cần đủ cả Telegram.
     try:
-        if args.dry_run:
+        if tham_so.dry_run:
             if not config.ANTHROPIC_API_KEY:
                 raise RuntimeError("Thiếu ANTHROPIC_API_KEY.")
         else:
-            config.validate()
-    except RuntimeError as exc:
-        logger.error("%s", exc)
+            config.kiem_tra()
+    except RuntimeError as loi:
+        nhat_ky.error("%s", loi)
         return 1
 
-    if args.once or args.dry_run:
-        daily_job(dry_run=args.dry_run)
+    if tham_so.once or tham_so.dry_run:
+        cong_viec_hang_ngay(chay_thu=tham_so.dry_run)
         return 0
 
-    schedule.every().day.at(config.DAILY_RUN_TIME).do(daily_job)
-    logger.info(
+    schedule.every().day.at(config.DAILY_RUN_TIME).do(cong_viec_hang_ngay)
+    nhat_ky.info(
         "Hệ thống đã bật. Đang chạy ngầm và đợi đến %s hằng ngày...", config.DAILY_RUN_TIME
     )
     while True:
