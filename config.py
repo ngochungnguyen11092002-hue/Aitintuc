@@ -35,6 +35,19 @@ CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5").strip()
 CLAUDE_MAX_TOKENS = int(os.environ.get("CLAUDE_MAX_TOKENS", "4000"))
 CLAUDE_TEMPERATURE = float(os.environ.get("CLAUDE_TEMPERATURE", "0.2"))
 
+# --- Email (SMTP) — TÙY CHỌN ---
+# Nếu khai báo đủ SMTP_HOST + SMTP_USER + SMTP_PASSWORD + EMAIL_TO thì báo cáo
+# sẽ được gửi thêm qua email. Với Gmail: dùng "App Password", KHÔNG dùng mật khẩu thường.
+SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))  # 587=STARTTLS, 465=SSL
+SMTP_USER = os.environ.get("SMTP_USER", "").strip()
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "").strip()
+EMAIL_FROM = os.environ.get("EMAIL_FROM", "").strip() or SMTP_USER
+EMAIL_TO = os.environ.get("EMAIL_TO", "").strip()  # nhiều người nhận: ngăn cách bởi dấu phẩy
+EMAIL_SUBJECT = os.environ.get(
+    "EMAIL_SUBJECT", "📢 Báo cáo biến động vĩ mô hằng ngày"
+).strip()
+
 # --- Lịch chạy hằng ngày (giờ 24h, giờ địa phương của máy chủ) ---
 DAILY_RUN_TIME = os.environ.get("DAILY_RUN_TIME", "20:30").strip()
 
@@ -65,8 +78,23 @@ def _tai_nguon_rss() -> list[str]:
 RSS_FEEDS = _tai_nguon_rss()
 
 
+def telegram_da_cau_hinh() -> bool:
+    """Đã khai báo đủ thông tin để gửi Telegram?"""
+    return bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)
+
+
+def email_da_cau_hinh() -> bool:
+    """Đã khai báo đủ thông tin để gửi email?"""
+    return bool(SMTP_HOST and SMTP_USER and SMTP_PASSWORD and EMAIL_TO)
+
+
 def kiem_tra() -> None:
     """Kiểm tra các bí mật bắt buộc đã được cấu hình. Raise nếu thiếu."""
     _lay_bat_buoc("ANTHROPIC_API_KEY")
-    _lay_bat_buoc("TELEGRAM_BOT_TOKEN")
-    _lay_bat_buoc("TELEGRAM_CHAT_ID")
+    # Cần ít nhất một kênh gửi: Telegram hoặc Email.
+    if not (telegram_da_cau_hinh() or email_da_cau_hinh()):
+        raise RuntimeError(
+            "Cần cấu hình ít nhất một kênh gửi báo cáo:\n"
+            "  - Telegram: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID, hoặc\n"
+            "  - Email: SMTP_HOST + SMTP_USER + SMTP_PASSWORD + EMAIL_TO"
+        )

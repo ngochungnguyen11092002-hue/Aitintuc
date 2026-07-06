@@ -8,8 +8,10 @@ Cách chạy:
 
 import argparse
 import logging
+import smtplib
 import sys
 import time
+from email.message import EmailMessage
 
 import feedparser
 import requests
@@ -144,8 +146,34 @@ def gui_ve_telegram(noi_dung_bao_cao: str) -> None:
             phan_hoi.raise_for_status()
 
 
+def gui_email(noi_dung_bao_cao: str) -> None:
+    """Gửi báo cáo qua email bằng SMTP (hỗ trợ STARTTLS cổng 587 và SSL cổng 465)."""
+    nguoi_nhan = [dc.strip() for dc in config.EMAIL_TO.split(",") if dc.strip()]
+    nhat_ky.info("Đang gửi báo cáo qua email tới %s...", ", ".join(nguoi_nhan))
+
+    thu = EmailMessage()
+    thu["Subject"] = config.EMAIL_SUBJECT
+    thu["From"] = config.EMAIL_FROM
+    thu["To"] = ", ".join(nguoi_nhan)
+    thu.set_content(noi_dung_bao_cao)
+
+    if config.SMTP_PORT == 465:
+        may_chu = smtplib.SMTP_SSL(
+            config.SMTP_HOST, config.SMTP_PORT, timeout=config.HTTP_TIMEOUT
+        )
+    else:
+        may_chu = smtplib.SMTP(
+            config.SMTP_HOST, config.SMTP_PORT, timeout=config.HTTP_TIMEOUT
+        )
+    with may_chu:
+        if config.SMTP_PORT != 465:
+            may_chu.starttls()
+        may_chu.login(config.SMTP_USER, config.SMTP_PASSWORD)
+        may_chu.send_message(thu, to_addrs=nguoi_nhan)
+
+
 def cong_viec_hang_ngay(chay_thu: bool = False) -> None:
-    """Một lượt hoàn chỉnh: quét → phân tích → gửi."""
+    """Một lượt hoàn chỉnh: quét → phân tích → gửi tới mọi kênh đã cấu hình."""
     nhat_ky.info("=== KÍCH HOẠT QUY TRÌNH QUÉT TIN TỰ ĐỘNG ===")
     danh_sach_bai = quet_tat_ca_tin()
     if not danh_sach_bai:
@@ -159,13 +187,26 @@ def cong_viec_hang_ngay(chay_thu: bool = False) -> None:
         return
 
     if chay_thu:
-        nhat_ky.info("[CHẠY THỬ] Báo cáo (không gửi Telegram):\n%s", bao_cao)
-    else:
+        nhat_ky.info("[CHẠY THỬ] Báo cáo (không gửi đi):\n%s", bao_cao)
+        nhat_ky.info("=== QUY TRÌNH HOÀN THÀNH ===")
+        return
+
+    da_gui = False
+    if config.telegram_da_cau_hinh():
         try:
             gui_ve_telegram(bao_cao)
+            da_gui = True
         except Exception as loi:  # noqa: BLE001
             nhat_ky.error("Lỗi khi gửi Telegram: %s", loi)
-            return
+    if config.email_da_cau_hinh():
+        try:
+            gui_email(bao_cao)
+            da_gui = True
+        except Exception as loi:  # noqa: BLE001
+            nhat_ky.error("Lỗi khi gửi email: %s", loi)
+
+    if not da_gui:
+        nhat_ky.error("Không gửi được báo cáo qua bất kỳ kênh nào.")
     nhat_ky.info("=== QUY TRÌNH HOÀN THÀNH ===")
 
 
